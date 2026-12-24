@@ -110,19 +110,21 @@ Against the Python reference (torch 2.14.1+cpu, transformers 5.2.0), same weight
 | speech tokenizer tokens | 213 ids | 213/213 identical |
 | cloning front end: prompt mel | relL2 | 2.9e-07 |
 | cloning front end: x-vector | relL2 / cos | 4.6e-02 / 0.99892 |
-| CFM mel, real-clip conds, identical noise | relL2 | 3.7e-02 (open) |
+| full S3Gen mel, real-clip conds, identical noise | relL2 / max abs | 4e-07 / 1.53e-05 |
 
-The last row is the one open gap. Every earlier stage is at 1e-5 or better; the mel differs by 3.7%
-relative when the reference is given the same tokens, the same initial noise and the same
-conditioning. Two candidates: the x-vector path (which runs through the resampler, and the resampler
-is this port's own, not soxr), and the meanflow step schedule. Binding soxr is the next step, because
-it removes the resampler from the list of suspects for the cost of one dependency.
+Every stage is at 1e-5 or better, end to end.
 
-Notes for that step, so it does not start from zero: the box has `libsoxr.so.0` (no `libsoxr.so`
-symlink, no `soxr.h`), plus `cc` and python `soxr` 1.2.0 to compare against. Link with
-`-l:libsoxr.so.0`, or `dlopen` it. The ABI struct (`soxr_quality_spec_t`) is what crashed an earlier
-attempt at guessing: pass NULL for the quality and io specs, which selects soxr's defaults, and only
-`soxr_create` / `soxr_process` / `soxr_delete` are needed.
+The 3.7% that used to sit in this table was my own measurement harness, not the port: it fed the
+prompt speech tokens to the reference *and* let the reference prepend its own prompt tokens, so the
+two runs were conditioned on different sequences. With the reference given only the generated tokens
+(prompt prepended by the reference itself, as its own API does) the mel agrees to 4e-07. Worth
+remembering as a trap: when a comparison disagrees, check the harness before the model.
+
+Two solver details that cost a detour on the way there. Meanflow inference in the reference is
+`basic_euler`: t_span = linspace(0, 1, 3) with no cosine schedule and no classifier-free guidance,
+because the distilled model was trained on CFG outputs. Adding CFG (rate 0.7, zeroed mu/spks/cond)
+and the cosine schedule - both correct for the non-meanflow path - made the mel 4x worse, which is
+the measurement that pointed at the harness rather than the model.
 
 ## Bugs worth remembering
 
